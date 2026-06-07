@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Voice Check-in — a moment to breathe" },
-      { name: "description", content: "Record a short voice check-in and receive a calming, personalized response." },
-      { property: "og:title", content: "Voice Check-in" },
+      { title: "Lifeline — a calming companion while you wait" },
+      { name: "description", content: "A live, voice-guided wellness session with adaptive music and gentle affirmations." },
+      { property: "og:title", content: "Lifeline" },
       { property: "og:description", content: "A gentle wellness companion for your day." },
     ],
   }),
@@ -16,8 +16,10 @@ export const Route = createFileRoute("/")({
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ4bHlzZ2FjaXp3bWVjZ2JoanpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA4MzM5MTgsImV4cCI6MjA5NjQwOTkxOH0.EFzw1i63ITG07LESKe_C1_0s5Uq4bPWMRH76az91cGs";
 const ENDPOINT = "https://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session";
-// Set to true while iterating on UI; flip to false for live pipeline.
-const USE_MOCK = false;
+const WS_ENDPOINT = `wss://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session-live?apikey=${SUPABASE_ANON_KEY}`;
+const CHUNK_MS = 6000;
+const PING_MS = 20000;
+const MAX_RECONNECT = 3;
 
 type SessionResult = {
   transcript: string;
@@ -27,7 +29,8 @@ type SessionResult = {
   affirmations: string[];
 };
 
-type Phase = "idle" | "recording" | "loading" | "result" | "error";
+type LiveState = { arousal: number; valence: number; distress: number };
+type Phase = "idle" | "live" | "loading" | "result" | "error";
 
 function moodFromDistress(d: number): { word: string; gradient: string } {
   if (d >= 0.66) return { word: "tense", gradient: "var(--tense-gradient)" };
@@ -35,69 +38,192 @@ function moodFromDistress(d: number): { word: string; gradient: string } {
   return { word: "settled", gradient: "var(--settled-gradient)" };
 }
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  let binary = "";
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
 function Index() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<SessionResult | null>(null);
+  const [liveState, setLiveState] = useState<LiveState>({ arousal: 0.5, valence: 0.5, distress: 0.3 });
+  const [affirmation, setAffirmation] = useState<string>("");
+  const [transcript, setTranscript] = useState<string>("");
+  const [connected, setConnected] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectsRef = useRef(0);
+  const closedByUserRef = useRef(false);
+  const pingTimerRef = useRef<number | null>(null);
+  const elapsedTimerRef = useRef<number | null>(null);
+
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const restartTimerRef = useRef<number | null>(null);
+  const mimeRef = useRef<string>("audio/webm");
   const lastBlobRef = useRef<Blob | null>(null);
+  const lastChunksRef = useRef<Blob[]>([]);
+
+  // Music crossfade audio elements
+  const audioARef = useRef<HTMLAudioElement | null>(null);
+  const audioBRef = useRef<HTMLAudioElement | null>(null);
+  const activeAudioRef = useRef<"A" | "B">("A");
+  const currentSegmentRef = useRef<{ url: string; durationMs: number; crossfadeMs: number } | null>(null);
+  const segmentTimerRef = useRef<number | null>(null);
+  const affirmationAudioRef = useRef<HTMLAudioElement | null>(null);
+  const baseVolumeRef = useRef(0.85);
 
   useEffect(() => {
     return () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      teardownAll();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function startRecording() {
+  function teardownAll() {
+    closedByUserRef.current = true;
+    try { wsRef.current?.close(); } catch {}
+    wsRef.current = null;
+    if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+    if (elapsedTimerRef.current) window.clearInterval(elapsedTimerRef.current);
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+    if (segmentTimerRef.current) window.clearTimeout(segmentTimerRef.current);
+    try { mediaRecorderRef.current?.stop(); } catch {}
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    [audioARef.current, audioBRef.current, affirmationAudioRef.current].forEach((a) => {
+      if (a) { try { a.pause(); } catch {} }
+    });
+  }
+
+  async function startLiveSession() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const mime = MediaRecorder.isTypeSupported("audio/webm")
+      mimeRef.current = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
         ? "audio/webm"
         : "";
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      chunksRef.current = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
-      };
-      rec.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: mime || "audio/webm" });
-        streamRef.current?.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-        await uploadAudio(blob);
-      };
-      rec.start();
-      mediaRecorderRef.current = rec;
-      setPhase("recording");
+      closedByUserRef.current = false;
+      reconnectsRef.current = 0;
+      setPhase("live");
       setElapsed(0);
-      timerRef.current = window.setInterval(() => setElapsed((s) => s + 1), 1000);
+      elapsedTimerRef.current = window.setInterval(() => setElapsed((s) => s + 1), 1000);
+      startRecorderLoop();
+      openSocket();
     } catch (err) {
       console.error(err);
       setPhase("error");
     }
   }
 
-  function stopRecording() {
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    mediaRecorderRef.current?.stop();
+  function startRecorderLoop() {
+    if (!streamRef.current) return;
+    const mime = mimeRef.current;
+    const rec = new MediaRecorder(
+      streamRef.current,
+      mime ? { mimeType: mime } : undefined,
+    );
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+    rec.onstop = async () => {
+      if (chunks.length === 0) return;
+      const blob = new Blob(chunks, { type: mime || "audio/webm" });
+      lastBlobRef.current = blob;
+      lastChunksRef.current = [...lastChunksRef.current.slice(-2), blob];
+      try {
+        const b64 = await blobToBase64(blob);
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "audio", data: b64 }));
+        }
+      } catch (e) {
+        console.error("chunk send failed", e);
+      }
+    };
+    rec.start();
+    mediaRecorderRef.current = rec;
+    restartTimerRef.current = window.setTimeout(() => {
+      try { rec.stop(); } catch {}
+      if (!closedByUserRef.current && streamRef.current) startRecorderLoop();
+    }, CHUNK_MS);
   }
 
-  async function uploadAudio(blob: Blob) {
-    lastBlobRef.current = blob;
+  function openSocket() {
+    if (closedByUserRef.current) return;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(WS_ENDPOINT);
+    } catch (e) {
+      console.error("ws ctor failed", e);
+      scheduleReconnect();
+      return;
+    }
+    wsRef.current = ws;
+    ws.onopen = () => {
+      console.log("[ws] open");
+      setConnected(true);
+      reconnectsRef.current = 0;
+      if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
+      }, PING_MS);
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(typeof ev.data === "string" ? ev.data : "");
+        handleServerMessage(msg);
+      } catch (e) {
+        console.warn("[ws] non-json", ev.data);
+      }
+    };
+    ws.onerror = (e) => console.warn("[ws] error", e);
+    ws.onclose = () => {
+      console.log("[ws] close");
+      setConnected(false);
+      if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      if (closedByUserRef.current) return;
+      scheduleReconnect();
+    };
+  }
+
+  function scheduleReconnect() {
+    reconnectsRef.current += 1;
+    if (reconnectsRef.current > MAX_RECONNECT) {
+      console.warn("[ws] giving up, falling back to one-shot");
+      void fallbackOneShot();
+      return;
+    }
+    const delay = 500 * Math.pow(2, reconnectsRef.current - 1);
+    window.setTimeout(() => openSocket(), delay);
+  }
+
+  async function fallbackOneShot() {
+    const blob = lastBlobRef.current
+      ?? (lastChunksRef.current.length
+        ? new Blob(lastChunksRef.current, { type: mimeRef.current || "audio/webm" })
+        : null);
+    if (!blob) {
+      setPhase("error");
+      return;
+    }
+    // Stop streaming
+    closedByUserRef.current = true;
+    try { mediaRecorderRef.current?.stop(); } catch {}
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
     setPhase("loading");
     try {
       const form = new FormData();
-      const ext = blob.type.includes("wav") ? "wav" : "webm";
-      form.append("file", blob, `checkin.${ext}`);
-      const url = USE_MOCK ? `${ENDPOINT}?mock=1` : ENDPOINT;
-      const res = await fetch(url, {
+      form.append("file", blob, "checkin.webm");
+      const res = await fetch(ENDPOINT, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
@@ -107,6 +233,8 @@ function Index() {
       });
       if (!res.ok) throw new Error(`Request failed: ${res.status}`);
       const data = (await res.json()) as SessionResult;
+      // Stop any playing music
+      [audioARef.current, audioBRef.current].forEach((a) => { if (a) { try { a.pause(); } catch {} } });
       setResult(data);
       setPhase("result");
     } catch (err) {
@@ -115,25 +243,147 @@ function Index() {
     }
   }
 
+  function handleServerMessage(msg: any) {
+    if (!msg || typeof msg !== "object") return;
+    switch (msg.type) {
+      case "ready":
+        console.log("[ws] ready");
+        break;
+      case "state":
+        setLiveState({
+          arousal: clamp01(msg.arousal),
+          valence: clamp01(msg.valence),
+          distress: clamp01(msg.distress),
+        });
+        break;
+      case "segment":
+        void playSegment(msg);
+        break;
+      case "affirmation":
+        void playAffirmation(msg);
+        break;
+      case "transcript":
+        if (typeof msg.text === "string") setTranscript(msg.text);
+        break;
+      case "error":
+        console.warn("[ws] server error:", msg.message);
+        break;
+      default:
+        console.log("[ws] msg", msg);
+    }
+  }
+
+  async function playSegment(seg: {
+    url: string;
+    durationMs: number;
+    crossfadeMs: number;
+    seq?: number;
+  }) {
+    const incomingKey = activeAudioRef.current === "A" ? "B" : "A";
+    const current = activeAudioRef.current === "A" ? audioARef.current : audioBRef.current;
+    const next = incomingKey === "A" ? audioARef.current : audioBRef.current;
+    if (!next) return;
+
+    next.src = seg.url;
+    next.loop = false;
+    next.volume = 0;
+    try { await next.play(); } catch (e) { console.warn("autoplay blocked", e); }
+
+    const crossfade = Math.max(200, seg.crossfadeMs ?? 2000);
+    const base = baseVolumeRef.current;
+    const steps = 20;
+    const stepMs = crossfade / steps;
+    for (let i = 1; i <= steps; i++) {
+      await wait(stepMs);
+      const t = i / steps;
+      next.volume = Math.min(1, base * t);
+      if (current && !current.paused) current.volume = Math.max(0, base * (1 - t));
+    }
+    if (current) { try { current.pause(); } catch {} }
+    activeAudioRef.current = incomingKey;
+    currentSegmentRef.current = { url: seg.url, durationMs: seg.durationMs, crossfadeMs: crossfade };
+
+    // If no new segment arrives before end, loop
+    if (segmentTimerRef.current) window.clearTimeout(segmentTimerRef.current);
+    const loopAt = Math.max(500, seg.durationMs - 200);
+    segmentTimerRef.current = window.setTimeout(() => {
+      if (activeAudioRef.current === incomingKey && next) {
+        next.loop = true;
+        if (next.paused) { try { void next.play(); } catch {} }
+      }
+    }, loopAt);
+  }
+
+  async function playAffirmation(a: { text?: string; audioUrl?: string | null }) {
+    if (a.text) setAffirmation(a.text);
+    const base = baseVolumeRef.current;
+    const active = activeAudioRef.current === "A" ? audioARef.current : audioBRef.current;
+    // duck ~6dB ≈ 0.5
+    if (active) await fadeVolume(active, active.volume, base * 0.5, 250);
+    try {
+      if (a.audioUrl) {
+        const el = affirmationAudioRef.current ?? new Audio();
+        affirmationAudioRef.current = el;
+        el.src = a.audioUrl;
+        el.volume = 1;
+        await new Promise<void>((resolve) => {
+          el.onended = () => resolve();
+          el.onerror = () => resolve();
+          el.play().catch(() => resolve());
+        });
+      } else if (a.text && "speechSynthesis" in window) {
+        await new Promise<void>((resolve) => {
+          const u = new SpeechSynthesisUtterance(a.text);
+          u.rate = 0.95; u.pitch = 1.0;
+          u.onend = () => resolve();
+          u.onerror = () => resolve();
+          window.speechSynthesis.speak(u);
+        });
+      } else {
+        await wait(2500);
+      }
+    } finally {
+      if (active) await fadeVolume(active, active.volume, base, 400);
+      // Let the affirmation linger then fade
+      window.setTimeout(() => setAffirmation((cur) => (cur === a.text ? "" : cur)), 6000);
+    }
+  }
+
+  function endSession() {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try { ws.send(JSON.stringify({ type: "bye" })); } catch {}
+    }
+    teardownAll();
+    closedByUserRef.current = true;
+    setPhase("idle");
+    setAffirmation("");
+    setTranscript("");
+    setConnected(false);
+  }
+
   function reset() {
+    teardownAll();
+    closedByUserRef.current = false;
     setResult(null);
+    setAffirmation("");
+    setTranscript("");
     setElapsed(0);
-    lastBlobRef.current = null;
     setPhase("idle");
   }
 
   function retry() {
-    if (lastBlobRef.current) {
-      void uploadAudio(lastBlobRef.current);
-    } else {
-      reset();
-    }
+    reset();
+    void startLiveSession();
   }
 
+  const liveMood = moodFromDistress(liveState.distress);
   const mood = result ? moodFromDistress(result.state.distress) : null;
   const bgStyle =
     phase === "result" && mood
       ? { background: mood.gradient }
+      : phase === "live"
+      ? { background: liveMood.gradient }
       : { background: "var(--calm-gradient)" };
 
   return (
@@ -141,9 +391,16 @@ function Index() {
       className="flex min-h-screen items-center justify-center px-4 py-8 bg-neutral-950 transition-[background] duration-[2000ms]"
     >
       <PhoneFrame bgStyle={bgStyle}>
-        {phase === "idle" && <IdleView onStart={startRecording} />}
-        {phase === "recording" && (
-          <RecordingView elapsed={elapsed} onStop={stopRecording} />
+        {phase === "idle" && <IdleView onStart={startLiveSession} />}
+        {phase === "live" && (
+          <LiveView
+            state={liveState}
+            elapsed={elapsed}
+            affirmation={affirmation}
+            transcript={transcript}
+            connected={connected}
+            onEnd={endSession}
+          />
         )}
         {phase === "loading" && <LoadingView />}
         {phase === "result" && result && mood && (
@@ -151,8 +408,30 @@ function Index() {
         )}
         {phase === "error" && <ErrorView onRetry={retry} onReset={reset} />}
       </PhoneFrame>
+      {/* Hidden audio elements for music crossfade — kept mounted across phase changes */}
+      <audio ref={audioARef} preload="auto" playsInline />
+      <audio ref={audioBRef} preload="auto" playsInline />
     </main>
   );
+}
+
+function clamp01(n: unknown): number {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return 0.5;
+  return Math.max(0, Math.min(1, v));
+}
+
+function wait(ms: number) {
+  return new Promise<void>((r) => window.setTimeout(r, ms));
+}
+
+async function fadeVolume(el: HTMLAudioElement, from: number, to: number, ms: number) {
+  const steps = 12;
+  const stepMs = ms / steps;
+  for (let i = 1; i <= steps; i++) {
+    await wait(stepMs);
+    el.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
+  }
 }
 
 function PhoneFrame({
@@ -162,8 +441,9 @@ function PhoneFrame({
   children: React.ReactNode;
   bgStyle: React.CSSProperties;
 }) {
-  const [time, setTime] = useState(() => formatClock(new Date()));
+  const [time, setTime] = useState<string>("");
   useEffect(() => {
+    setTime(formatClock(new Date()));
     const id = window.setInterval(() => setTime(formatClock(new Date())), 30_000);
     return () => window.clearInterval(id);
   }, []);
@@ -175,7 +455,7 @@ function PhoneFrame({
       >
         {/* Status bar */}
         <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-7 pt-3 text-[11px] font-semibold text-foreground/80">
-          <span className="tabular-nums">{time}</span>
+          <span className="tabular-nums" suppressHydrationWarning>{time}</span>
           <div className="absolute left-1/2 top-2 h-6 w-28 -translate-x-1/2 rounded-full bg-neutral-900" />
           <div className="flex items-center gap-1">
             <span>•••</span>
@@ -205,7 +485,7 @@ function IdleView({ onStart }: { onStart: () => void }) {
         You're in the waiting room
       </h1>
       <p className="mt-1 text-xs text-muted-foreground">
-        A counselor will be with you shortly
+        A counselor will be with you shortly. While you wait, stay company with a calming session.
       </p>
 
       <div className="mt-8 flex flex-col items-center gap-3">
@@ -225,56 +505,106 @@ function IdleView({ onStart }: { onStart: () => void }) {
             While you wait
           </p>
           <p className="mt-1 text-sm text-foreground/90 leading-snug">
-            Share how you're feeling. We'll listen and send something calming
-            back to keep you company on the line.
+            Begin a live session. We'll listen gently and weave music and a few
+            kind words around you until your counselor arrives.
           </p>
         </div>
         <button
           onClick={onStart}
           className="w-full rounded-full bg-primary py-4 text-primary-foreground text-sm font-medium shadow-[0_10px_40px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.02] transition-transform"
         >
-          🎙  Tap to speak
+          🎙  Begin calming session
         </button>
       </div>
     </div>
   );
 }
 
-function RecordingView({ elapsed, onStop }: { elapsed: number; onStop: () => void }) {
+function LiveView({
+  state,
+  elapsed,
+  affirmation,
+  transcript,
+  connected,
+  onEnd,
+}: {
+  state: LiveState;
+  elapsed: number;
+  affirmation: string;
+  transcript: string;
+  connected: boolean;
+  onEnd: () => void;
+}) {
   const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const ss = String(elapsed % 60).padStart(2, "0");
+
+  // Breathing: slower when calmer (low arousal & low distress)
+  const breathSec = 3 + (1 - state.arousal) * 5; // 3s..8s
+  // Size: larger when calmer
+  const size = 140 + (1 - state.distress) * 80; // 140..220
+  // Hue: shift with distress (cool when settled → warm when tense)
+  const hue = Math.round(220 - state.distress * 200); // 220→20
+  const ball = `radial-gradient(circle at 35% 30%, oklch(0.92 0.08 ${hue} / 0.95), oklch(0.55 0.18 ${hue} / 0.85) 60%, oklch(0.35 0.12 ${hue} / 0.7))`;
+
   return (
     <div className="flex h-full flex-col items-center text-center">
       <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
-        Recording
+        Live session
       </p>
-      <h2 className="mt-2 text-xl font-light text-foreground">I'm listening</h2>
-      <p className="mt-1 text-3xl font-light tabular-nums text-muted-foreground">
-        {mm}:{ss}
-      </p>
-
-      <div className="mt-10 flex h-32 items-end justify-center gap-1.5">
-        {Array.from({ length: 24 }).map((_, i) => (
-          <span
-            key={i}
-            className="w-1.5 rounded-full bg-destructive/70 animate-pulse"
-            style={{
-              height: `${20 + Math.abs(Math.sin(i * 0.7)) * 80}px`,
-              animationDelay: `${i * 60}ms`,
-              animationDuration: "1s",
-            }}
-          />
-        ))}
+      <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            connected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+          }`}
+        />
+        <span>{connected ? "listening softly" : "reconnecting…"}</span>
+        <span>·</span>
+        <span className="tabular-nums">{mm}:{ss}</span>
       </div>
 
+      <div className="mt-8 flex-1 flex items-center justify-center">
+        <div
+          className="rounded-full shadow-[0_20px_60px_-15px_rgba(0,0,0,0.4)]"
+          style={{
+            width: size,
+            height: size,
+            background: ball,
+            animation: `breathe ${breathSec}s ease-in-out infinite`,
+            transition: "width 2s ease, height 2s ease, background 2s ease",
+          }}
+        />
+      </div>
+
+      <div className="min-h-[64px] w-full px-3">
+        <p
+          key={affirmation}
+          className={`text-base font-light leading-snug text-foreground/90 transition-opacity duration-700 ${
+            affirmation ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          {affirmation || "\u00A0"}
+        </p>
+      </div>
+
+      {transcript && (
+        <p className="text-[10px] italic text-muted-foreground/70 line-clamp-2 px-2">
+          "{transcript}"
+        </p>
+      )}
+
       <button
-        onClick={onStop}
-        className="mt-auto h-16 w-16 rounded-full bg-destructive flex items-center justify-center shadow-[0_10px_30px_-5px_rgba(220,40,40,0.5)] hover:scale-105 transition-transform"
-        aria-label="End recording"
+        onClick={onEnd}
+        className="mt-4 rounded-full bg-destructive/90 px-6 py-3 text-destructive-foreground text-sm font-medium shadow-[0_10px_30px_-5px_rgba(220,40,40,0.4)] hover:scale-[1.02] transition-transform"
       >
-        <span className="h-5 w-5 rounded-sm bg-white" />
+        End session
       </button>
-      <p className="mt-2 text-xs text-muted-foreground">Tap to end</p>
+
+      <style>{`
+        @keyframes breathe {
+          0%, 100% { transform: scale(0.92); filter: brightness(0.95); }
+          50% { transform: scale(1.08); filter: brightness(1.05); }
+        }
+      `}</style>
     </div>
   );
 }
