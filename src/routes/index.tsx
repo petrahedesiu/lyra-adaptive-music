@@ -579,6 +579,140 @@ function LoadingView() {
   );
 }
 
+function BrainRevealView({
+  sessionId,
+  affirmations,
+  onReset,
+}: {
+  sessionId: string | null;
+  affirmations: string[];
+  onReset: () => void;
+}) {
+  const [status, setStatus] = useState<"waiting" | "ready" | "skipped">(
+    sessionId ? "waiting" : "skipped",
+  );
+  const [reloadKey, setReloadKey] = useState(0);
+  const url = sessionId
+    ? `https://fxlysgacizwmecgbhjzs.supabase.co/storage/v1/object/public/tracks/${sessionId}/tribe_lyra_session.html`
+    : null;
+
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    let attempts = 0;
+    const maxAttempts = 30; // ~60s
+    const check = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (res.ok) {
+          if (!cancelled) setStatus("ready");
+          return;
+        }
+      } catch {}
+      if (attempts >= maxAttempts) {
+        if (!cancelled) setStatus("skipped");
+        return;
+      }
+      setTimeout(check, 2000);
+    };
+    check();
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (status === "ready" && url) {
+    return (
+      <div className="flex flex-1 flex-col items-center text-center animate-in fade-in duration-1000 w-full">
+        <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
+          Your brain during this session
+        </p>
+        <h2 className="mt-3 text-2xl md:text-4xl font-light text-foreground">
+          A quiet look inward
+        </h2>
+
+        <div className="mt-6 w-full max-w-4xl rounded-3xl overflow-hidden border border-white/40 bg-card/40 backdrop-blur-md shadow-[0_20px_80px_-30px_oklch(0.62_0.11_250)]">
+          <iframe
+            key={reloadKey}
+            src={url}
+            title="Your neural response"
+            className="w-full h-[520px] md:h-[620px] block"
+            allow="autoplay; fullscreen"
+          />
+        </div>
+
+        <p className="mt-4 max-w-xl text-sm text-muted-foreground leading-relaxed">
+          This shows how different regions of your brain responded as you spoke
+          and listened. Drag to rotate; press play to hear the session again.
+        </p>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="rounded-full border border-border bg-card/60 px-6 py-3 text-sm font-medium text-foreground hover:bg-card transition"
+          >
+            ↻  Replay
+          </button>
+          <button
+            onClick={onReset}
+            className="rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground shadow-[0_10px_30px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.03] transition-transform"
+          >
+            New check-in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "waiting") {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center text-center gap-6 animate-in fade-in duration-1000">
+        <div className="relative h-32 w-32">
+          <span className="absolute inset-0 rounded-full bg-primary/15 animate-ping" />
+          <span className="absolute inset-4 rounded-full bg-primary/25 animate-ping [animation-delay:400ms]" />
+          <div className="relative h-full w-full rounded-full bg-gradient-to-br from-primary/70 to-accent/70" />
+        </div>
+        <p className="text-lg font-light text-foreground">
+          Looking at how your mind responded…
+        </p>
+        <p className="text-xs text-muted-foreground max-w-sm">
+          Preparing your brain map. This usually takes a few moments.
+        </p>
+      </div>
+    );
+  }
+
+  // Skipped → soft affirmations summary, never block the user.
+  return (
+    <div className="flex flex-1 flex-col items-center text-center animate-in fade-in duration-1000 max-w-xl mx-auto">
+      <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
+        A small exhale
+      </p>
+      <h2 className="mt-3 text-2xl md:text-3xl font-light text-foreground">
+        Carry these with you
+      </h2>
+      <div className="mt-8 space-y-4">
+        {(affirmations.length ? affirmations : [
+          "You showed up for yourself today.",
+          "Your breath is always here, waiting.",
+        ]).map((line, i) => (
+          <p key={i} className="text-lg md:text-xl font-light leading-snug text-foreground">
+            {line}
+          </p>
+        ))}
+      </div>
+      <button
+        onClick={onReset}
+        className="mt-10 rounded-full bg-primary px-8 py-3 text-sm font-medium text-primary-foreground shadow-[0_10px_30px_-10px_oklch(0.62_0.11_250)]"
+      >
+        New check-in
+      </button>
+    </div>
+  );
+}
+
 function ResultView({
   result,
   mood,
