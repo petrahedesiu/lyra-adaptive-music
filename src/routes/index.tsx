@@ -171,6 +171,21 @@ function Index() {
       gain.connect(ctx.destination);
       musicGainRef.current = gain;
 
+      // Unlock affirmation playback on this user gesture: create a persistent
+      // <audio> element and prime it with a silent play() so subsequent
+      // .src = audioUrl + .play() in WS handlers won't be blocked by autoplay.
+      const aff = new Audio();
+      aff.preload = "auto";
+      aff.crossOrigin = "anonymous";
+      affirmationAudioRef.current = aff;
+      try {
+        aff.muted = true;
+        await aff.play().catch(() => {});
+        aff.pause();
+        aff.muted = false;
+        aff.currentTime = 0;
+      } catch {}
+
       // Build hidden audio elements and route through gain
       [audioARef.current, audioBRef.current].forEach((el) => {
         if (!el) return;
