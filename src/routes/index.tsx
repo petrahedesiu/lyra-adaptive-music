@@ -521,7 +521,7 @@ function IdleView({ onStart }: { onStart: () => void }) {
 }
 
 function LiveView({
-  state, mood, affirmation, transcript, voiceCloned, transitioning, connStatus, onEnd,
+  state, mood, affirmation, transcript, voiceCloned, transitioning, connStatus, phq9, tribe, onEnd,
 }: {
   state: EmotionalState;
   mood: { word: string; gradient: string };
@@ -530,6 +530,8 @@ function LiveView({
   voiceCloned: boolean;
   transitioning: boolean;
   connStatus: "connecting" | "live" | "reconnecting" | "offline";
+  phq9: Phq9 | null;
+  tribe: TribeRegion[];
   onEnd: () => void;
 }) {
   // Breathing-ball scale & color from state.
