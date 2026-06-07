@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Lifeline — a moment to breathe" },
-      { name: "description", content: "A live, adaptive wellness session that listens and responds in your own voice." },
-      { property: "og:title", content: "Lifeline · Live Session" },
-      { property: "og:description", content: "A gentle wellness companion for your day." },
+      { title: "Lyra — music therapy that listens" },
+      { name: "description", content: "A live, adaptive music-therapy companion that responds in your own voice and shows how your mind unwinds." },
+      { property: "og:title", content: "Lyra · Live Session" },
+      { property: "og:description", content: "Gentle music therapy that adapts to how you sound." },
     ],
   }),
   component: Index,
@@ -26,7 +26,7 @@ type SessionResult = {
   musicUrl: string;
   affirmations: string[];
 };
-type Phase = "idle" | "live" | "fallback-loading" | "fallback-result" | "error";
+type Phase = "idle" | "live" | "brain-reveal" | "fallback-loading" | "fallback-result" | "error";
 type ServerMsg =
   | { type: "ready" }
   | ({ type: "state" } & EmotionalState)
@@ -69,6 +69,8 @@ function Index() {
   const [transitioning, setTransitioning] = useState(false);
   const [connStatus, setConnStatus] = useState<"connecting" | "live" | "reconnecting" | "offline">("connecting");
   const [fallback, setFallback] = useState<SessionResult | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [affirmationLog, setAffirmationLog] = useState<string[]>([]);
 
   // Refs
   const wsRef = useRef<WebSocket | null>(null);
@@ -218,6 +220,13 @@ function Index() {
 
   function handleServerMsg(msg: ServerMsg) {
     console.log("[ws] msg", msg);
+    // Opportunistically capture a session id from any message shape the server sends.
+    const anyMsg = msg as unknown as Record<string, unknown>;
+    const sid =
+      (typeof anyMsg.sessionId === "string" && anyMsg.sessionId) ||
+      (typeof anyMsg.session_id === "string" && anyMsg.session_id) ||
+      (typeof anyMsg.id === "string" && msg.type === "ready" && anyMsg.id);
+    if (sid && typeof sid === "string") setSessionId((cur) => cur ?? sid);
     switch (msg.type) {
       case "ready":
         setConnStatus("live");
@@ -238,6 +247,7 @@ function Index() {
         break;
       case "affirmation":
         playAffirmation(msg);
+        setAffirmationLog((log) => (log.includes(msg.text) ? log : [...log, msg.text]));
         break;
       case "transcript":
         setTranscript(msg.text);
@@ -365,11 +375,23 @@ function Index() {
     aliveRef.current = false;
     teardown();
     aliveRef.current = true;
+    setAffirmation(null);
+    setPhase("brain-reveal");
+    reconnectAttemptsRef.current = 0;
+  }
+
+  function resetToIdle() {
+    aliveRef.current = false;
+    teardown();
+    aliveRef.current = true;
     setPhase("idle");
     setAffirmation(null);
     setTranscript(null);
     setVoiceCloned(false);
     setEmotional({ arousal: 0.4, valence: 0.5, distress: 0.3 });
+    setSessionId(null);
+    setAffirmationLog([]);
+    setFallback(null);
     reconnectAttemptsRef.current = 0;
   }
 
@@ -399,11 +421,18 @@ function Index() {
             onEnd={endSession}
           />
         )}
+        {phase === "brain-reveal" && (
+          <BrainRevealView
+            sessionId={sessionId}
+            affirmations={affirmationLog}
+            onReset={resetToIdle}
+          />
+        )}
         {phase === "fallback-loading" && <LoadingView />}
         {phase === "fallback-result" && fallback && (
-          <ResultView result={fallback} mood={moodFromDistress(fallback.state.distress)} onReset={endSession} />
+          <ResultView result={fallback} mood={moodFromDistress(fallback.state.distress)} onReset={resetToIdle} />
         )}
-        {phase === "error" && <ErrorView onRetry={startSession} onReset={endSession} />}
+        {phase === "error" && <ErrorView onRetry={startSession} onReset={resetToIdle} />}
       </div>
     </main>
   );
@@ -426,21 +455,21 @@ function IdleView({ onStart }: { onStart: () => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center text-center">
       <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
-        Lifeline · Mental Health Support
+        Lyra · Music Therapy
       </p>
       <h1 className="mt-4 text-4xl md:text-6xl font-light text-foreground max-w-2xl">
         A moment, just for you
       </h1>
       <p className="mt-4 text-base md:text-lg text-muted-foreground max-w-xl">
-        Speak freely. Music shifts with how you sound, and gentle affirmations
-        return in your own voice.
+        Speak freely. Music adapts to how you sound, gentle affirmations
+        return in your own voice, and afterward you'll see how your mind unwound.
       </p>
 
       <div className="mt-12 mb-10 relative h-40 w-40">
         <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
         <span className="absolute inset-3 rounded-full bg-primary/30 animate-ping [animation-delay:300ms]" />
         <div className="relative h-full w-full rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground text-4xl shadow-[0_20px_60px_-15px_oklch(0.62_0.11_250)]">
-          ☎
+          ♪
         </div>
       </div>
 
