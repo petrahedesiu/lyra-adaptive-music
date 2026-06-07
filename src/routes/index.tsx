@@ -171,6 +171,21 @@ function Index() {
       gain.connect(ctx.destination);
       musicGainRef.current = gain;
 
+      // Unlock affirmation playback on this user gesture: create a persistent
+      // <audio> element and prime it with a silent play() so subsequent
+      // .src = audioUrl + .play() in WS handlers won't be blocked by autoplay.
+      const aff = new Audio();
+      aff.preload = "auto";
+      aff.crossOrigin = "anonymous";
+      affirmationAudioRef.current = aff;
+      try {
+        aff.muted = true;
+        await aff.play().catch(() => {});
+        aff.pause();
+        aff.muted = false;
+        aff.currentTime = 0;
+      } catch {}
+
       // Build hidden audio elements and route through gain
       [audioARef.current, audioBRef.current].forEach((el) => {
         if (!el) return;
@@ -397,18 +412,21 @@ function Index() {
       }
     };
 
-    if (msg.audioUrl) {
-      // Play the backend-provided clip — that's her cloned voice. Never fall
-      // back to a synthetic browser voice; that would break the promise.
-      const a = new Audio(msg.audioUrl);
+    // Only her cloned voice is ever spoken. If the backend hasn't cloned the
+    // voice yet (voice:"default" or no audioUrl), we show the text silently
+    // and never substitute a system/browser voice.
+    if (msg.voice === "user" && msg.audioUrl) {
+      const a = affirmationAudioRef.current ?? new Audio();
       affirmationAudioRef.current = a;
+      a.crossOrigin = "anonymous";
       a.onended = restore;
       a.onerror = restore;
+      // Always set a fresh src so we never replay a cached/stale clip.
+      a.src = msg.audioUrl;
+      a.currentTime = 0;
       a.play().catch(() => restore());
     } else {
-      // No cloned-voice audio yet — don't substitute a synthetic voice (that
-      // breaks the "in your own voice" promise). Just show the text and let
-      // the music breathe; restore after a short, natural pause.
+      // Caption-only: hold the text on screen, restore music after a beat.
       setTimeout(restore, 3500);
     }
   }
