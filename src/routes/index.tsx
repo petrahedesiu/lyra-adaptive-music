@@ -372,35 +372,44 @@ function Index() {
       const activeEl =
         activePlayerRef.current === "A" ? audioARef.current : audioBRef.current;
       if (activeEl) {
-        const target = 1.18;
+        // Lift into a clearly happier feel: brighter tempo + a small volume bloom.
+        const target = 1.28;
         const startRate = activeEl.playbackRate || 1;
         const t0 = performance.now();
-        const dur = 1200;
+        const dur = 1600;
         const ramp = () => {
           const k = Math.min(1, (performance.now() - t0) / dur);
-          activeEl.playbackRate = startRate + (target - startRate) * k;
+          const eased = 1 - Math.pow(1 - k, 2);
+          activeEl.playbackRate = startRate + (target - startRate) * eased;
           if (k < 1) requestAnimationFrame(ramp);
         };
         requestAnimationFrame(ramp);
+        // A subtle volume bloom right after the affirmation to feel celebratory.
+        const g = musicGainRef.current;
+        const c = audioCtxRef.current;
+        if (g && c) {
+          const now = c.currentTime;
+          g.gain.cancelScheduledValues(now);
+          g.gain.setValueAtTime(g.gain.value, now);
+          g.gain.linearRampToValueAtTime(1.15, now + 0.4);
+          g.gain.linearRampToValueAtTime(1.0, now + 1.6);
+        }
       }
     };
 
     if (msg.audioUrl) {
+      // Play the backend-provided clip — that's her cloned voice. Never fall
+      // back to a synthetic browser voice; that would break the promise.
       const a = new Audio(msg.audioUrl);
       affirmationAudioRef.current = a;
       a.onended = restore;
       a.onerror = restore;
       a.play().catch(() => restore());
     } else {
-      if ("speechSynthesis" in window) {
-        const u = new SpeechSynthesisUtterance(msg.text);
-        u.rate = 0.95; u.pitch = 1;
-        u.onend = restore;
-        u.onerror = () => restore();
-        window.speechSynthesis.speak(u);
-      } else {
-        setTimeout(restore, 3000);
-      }
+      // No cloned-voice audio yet — don't substitute a synthetic voice (that
+      // breaks the "in your own voice" promise). Just show the text and let
+      // the music breathe; restore after a short, natural pause.
+      setTimeout(restore, 3500);
     }
   }
 
