@@ -472,13 +472,13 @@ function LiveView({
   // Breathing-ball scale & color from state.
   // Calmer (low distress) => larger, slower, cooler. Higher distress => tighter, warmer.
   const calm = 1 - state.distress;
-  const size = 140 + calm * 80; // 140..220
+  const size = 260 + calm * 160; // 260..420
   const breathDuration = 3 + calm * 4; // 3..7s
   // Hue: 200 (cool) -> 20 (warm) as distress rises
   const hue = Math.round(200 - state.distress * 180);
   const intensity = transitioning ? 0.9 : 0.7;
   return (
-    <div className="flex h-full flex-col items-center text-center">
+    <div className="flex flex-1 flex-col items-center text-center">
       <div className="flex items-center gap-2">
         <span className={`h-1.5 w-1.5 rounded-full ${connStatus === "live" ? "bg-emerald-500" : connStatus === "reconnecting" ? "bg-amber-500 animate-pulse" : "bg-muted-foreground"}`} />
         <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
@@ -503,12 +503,12 @@ function LiveView({
       </div>
 
       {affirmation && (
-        <div className="px-2 pb-4 animate-in fade-in duration-700">
-          <p className="text-base font-light text-foreground leading-snug">
+        <div className="px-4 pb-6 animate-in fade-in duration-700 max-w-2xl">
+          <p className="text-2xl md:text-3xl font-light text-foreground leading-snug">
             {affirmation}
           </p>
           {voiceCloned && (
-            <p className="mt-1 text-[10px] uppercase tracking-[0.25em] text-muted-foreground/70">
+            <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-muted-foreground/70">
               in your voice
             </p>
           )}
@@ -516,26 +516,26 @@ function LiveView({
       )}
 
       {transcript && !affirmation && (
-        <p className="text-[10px] text-muted-foreground/60 italic line-clamp-2 px-4 pb-3">
+        <p className="text-sm text-muted-foreground/60 italic line-clamp-2 px-4 pb-4 max-w-xl">
           {transcript}
         </p>
       )}
 
       <button
         onClick={onEnd}
-        className="mt-2 mb-1 h-14 w-14 rounded-full bg-destructive flex items-center justify-center shadow-[0_10px_30px_-5px_rgba(220,40,40,0.5)] hover:scale-105 transition-transform"
+        className="mt-4 mb-1 h-16 w-16 rounded-full bg-destructive flex items-center justify-center shadow-[0_10px_30px_-5px_rgba(220,40,40,0.5)] hover:scale-105 transition-transform"
         aria-label="End session"
       >
-        <span className="h-5 w-5 rounded-sm bg-white" />
+        <span className="h-6 w-6 rounded-sm bg-white" />
       </button>
-      <p className="text-[10px] text-muted-foreground">End session</p>
+      <p className="text-xs text-muted-foreground mt-2">End session</p>
     </div>
   );
 }
 
 function LoadingView() {
   return (
-    <div className="flex h-full flex-col items-center justify-center text-center gap-6">
+    <div className="flex flex-1 flex-col items-center justify-center text-center gap-6">
       <div className="flex gap-2">
         {[0, 1, 2].map((i) => (
           <span
@@ -573,7 +573,7 @@ function ResultView({
   }
 
   return (
-    <div className="flex h-full flex-col text-center animate-in fade-in duration-1000 overflow-y-auto">
+    <div className="flex flex-1 flex-col items-center text-center animate-in fade-in duration-1000 max-w-2xl mx-auto">
       <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
         You sound {mood.word}
       </p>
