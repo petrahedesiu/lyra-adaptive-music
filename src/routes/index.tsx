@@ -726,6 +726,14 @@ function BrainRevealView({
           A quiet look inward
         </h2>
 
+        {phq9 && (
+          <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/30 bg-card/40 backdrop-blur px-4 py-1.5 text-xs text-foreground/80">
+            <span className="uppercase tracking-[0.25em] text-muted-foreground">PHQ-9</span>
+            <span className="font-medium">{phq9.score}</span>
+            <span className="text-muted-foreground">· {phq9.severity}</span>
+          </div>
+        )}
+
         <div className="mt-6 w-full max-w-4xl rounded-3xl overflow-hidden border border-white/40 bg-card/40 backdrop-blur-md shadow-[0_20px_80px_-30px_oklch(0.62_0.11_250)]">
           <iframe
             key={reloadKey}
