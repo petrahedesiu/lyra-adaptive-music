@@ -19,6 +19,8 @@ const ENDPOINT = "https://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session"
 const WS_URL = `wss://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session-live?apikey=${SUPABASE_ANON_KEY}`;
 
 type EmotionalState = { arousal: number; valence: number; distress: number };
+type Phq9 = { score: number; severity: string };
+type TribeRegion = { id: string; activation: number };
 type SessionResult = {
   transcript: string;
   state: EmotionalState;
@@ -48,6 +50,8 @@ type ServerMsg =
       voice: "user" | "default";
     }
   | { type: "transcript"; text: string }
+  | { type: "phq9"; score: number; severity: string }
+  | { type: "tribe"; t?: number; regions: TribeRegion[] }
   | { type: "error"; message: string };
 
 function moodFromDistress(d: number): { word: string; gradient: string } {
@@ -71,6 +75,8 @@ function Index() {
   const [fallback, setFallback] = useState<SessionResult | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [affirmationLog, setAffirmationLog] = useState<string[]>([]);
+  const [phq9, setPhq9] = useState<Phq9 | null>(null);
+  const [tribe, setTribe] = useState<TribeRegion[]>([]);
 
   // Refs
   const wsRef = useRef<WebSocket | null>(null);
@@ -252,6 +258,12 @@ function Index() {
       case "transcript":
         setTranscript(msg.text);
         break;
+      case "phq9":
+        setPhq9({ score: msg.score, severity: msg.severity });
+        break;
+      case "tribe":
+        if (Array.isArray(msg.regions)) setTribe(msg.regions);
+        break;
       case "error":
         console.warn("[ws] server error", msg.message);
         break;
@@ -409,6 +421,8 @@ function Index() {
     setSessionId(null);
     setAffirmationLog([]);
     setFallback(null);
+    setPhq9(null);
+    setTribe([]);
     reconnectAttemptsRef.current = 0;
   }
 
@@ -435,6 +449,8 @@ function Index() {
             voiceCloned={voiceCloned}
             transitioning={transitioning}
             connStatus={connStatus}
+            phq9={phq9}
+            tribe={tribe}
             onEnd={endSession}
           />
         )}
@@ -442,6 +458,7 @@ function Index() {
           <BrainRevealView
             sessionId={sessionId}
             affirmations={affirmationLog}
+            phq9={phq9}
             onReset={resetToIdle}
           />
         )}
@@ -504,7 +521,7 @@ function IdleView({ onStart }: { onStart: () => void }) {
 }
 
 function LiveView({
-  state, mood, affirmation, transcript, voiceCloned, transitioning, connStatus, onEnd,
+  state, mood, affirmation, transcript, voiceCloned, transitioning, connStatus, phq9, tribe, onEnd,
 }: {
   state: EmotionalState;
   mood: { word: string; gradient: string };
@@ -513,6 +530,8 @@ function LiveView({
   voiceCloned: boolean;
   transitioning: boolean;
   connStatus: "connecting" | "live" | "reconnecting" | "offline";
+  phq9: Phq9 | null;
+  tribe: TribeRegion[];
   onEnd: () => void;
 }) {
   // Breathing-ball scale & color from state.
@@ -532,6 +551,21 @@ function LiveView({
         </p>
       </div>
       <p className="mt-1 text-xs text-muted-foreground capitalize">{mood.word}</p>
+
+      {(tribe.length > 0 || phq9) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+          {phq9 && (
+            <div className="rounded-full border border-white/30 bg-card/40 backdrop-blur px-3 py-1 text-[11px] text-foreground/80">
+              <span className="uppercase tracking-[0.2em] text-muted-foreground mr-2">PHQ-9</span>
+              {phq9.score}
+              <span className="ml-2 text-muted-foreground">· {phq9.severity}</span>
+            </div>
+          )}
+          {tribe.length > 0 && (
+            <TribeHeatmap regions={tribe} />
+          )}
+        </div>
+      )}
 
       <div className="flex-1 flex items-center justify-center w-full relative">
         <div
@@ -580,6 +614,46 @@ function LiveView({
 }
 
 function LoadingView() {
+  return _LoadingViewImpl();
+}
+
+function TribeHeatmap({ regions }: { regions: TribeRegion[] }) {
+  // Render a compact heatmap grid that pulses with each region's activation.
+  // Activation expected in [0,1]; clamp defensively.
+  const cells = regions.slice(0, 64);
+  const cols = Math.min(16, Math.max(6, Math.ceil(Math.sqrt(cells.length * 2))));
+  return (
+    <div className="rounded-2xl border border-white/30 bg-card/40 backdrop-blur px-3 py-2">
+      <p className="text-[9px] uppercase tracking-[0.25em] text-muted-foreground mb-1.5 text-left">
+        TRIBE · live fMRI
+      </p>
+      <div
+        className="grid gap-[3px]"
+        style={{ gridTemplateColumns: `repeat(${cols}, 10px)` }}
+      >
+        {cells.map((r) => {
+          const a = Math.max(0, Math.min(1, r.activation));
+          // Cool→warm gradient based on activation
+          const hue = Math.round(220 - a * 200);
+          return (
+            <span
+              key={r.id}
+              title={`${r.id}: ${a.toFixed(2)}`}
+              className="h-[10px] w-[10px] rounded-[2px] transition-[background,box-shadow] duration-500"
+              style={{
+                background: `hsl(${hue}, 85%, ${30 + a * 45}%)`,
+                boxShadow: a > 0.6 ? `0 0 6px hsla(${hue},90%,60%,0.7)` : "none",
+                opacity: 0.4 + a * 0.6,
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function _LoadingViewImpl() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center text-center gap-6">
       <div className="flex gap-2">
@@ -599,10 +673,12 @@ function LoadingView() {
 function BrainRevealView({
   sessionId,
   affirmations,
+  phq9,
   onReset,
 }: {
   sessionId: string | null;
   affirmations: string[];
+  phq9: Phq9 | null;
   onReset: () => void;
 }) {
   const [status, setStatus] = useState<"waiting" | "ready" | "skipped">(
@@ -649,6 +725,14 @@ function BrainRevealView({
         <h2 className="mt-3 text-2xl md:text-4xl font-light text-foreground">
           A quiet look inward
         </h2>
+
+        {phq9 && (
+          <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/30 bg-card/40 backdrop-blur px-4 py-1.5 text-xs text-foreground/80">
+            <span className="uppercase tracking-[0.25em] text-muted-foreground">PHQ-9</span>
+            <span className="font-medium">{phq9.score}</span>
+            <span className="text-muted-foreground">· {phq9.severity}</span>
+          </div>
+        )}
 
         <div className="mt-6 w-full max-w-4xl rounded-3xl overflow-hidden border border-white/40 bg-card/40 backdrop-blur-md shadow-[0_20px_80px_-30px_oklch(0.62_0.11_250)]">
           <iframe
