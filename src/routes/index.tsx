@@ -618,10 +618,12 @@ function LoadingView() {
 function BrainRevealView({
   sessionId,
   affirmations,
+  phq9,
   onReset,
 }: {
   sessionId: string | null;
   affirmations: string[];
+  phq9: Phq9 | null;
   onReset: () => void;
 }) {
   const [status, setStatus] = useState<"waiting" | "ready" | "skipped">(
