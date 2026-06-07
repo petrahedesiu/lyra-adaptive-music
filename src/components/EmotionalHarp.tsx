@@ -39,7 +39,7 @@ export function EmotionalHarp({ streamRef, audioCtxRef, distress, arousal, activ
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const freqDataRef = useRef<Uint8Array | null>(null);
+  const freqDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const ampsRef = useRef<number[]>([0, 0, 0, 0]);
   const dominantRef = useRef<EmotionKey>("calm");
   const dominantHoldRef = useRef(0);
