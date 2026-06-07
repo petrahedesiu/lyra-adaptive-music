@@ -421,6 +421,8 @@ function Index() {
     setSessionId(null);
     setAffirmationLog([]);
     setFallback(null);
+    setPhq9(null);
+    setTribe([]);
     reconnectAttemptsRef.current = 0;
   }
 
@@ -447,6 +449,8 @@ function Index() {
             voiceCloned={voiceCloned}
             transitioning={transitioning}
             connStatus={connStatus}
+            phq9={phq9}
+            tribe={tribe}
             onEnd={endSession}
           />
         )}
@@ -454,6 +458,7 @@ function Index() {
           <BrainRevealView
             sessionId={sessionId}
             affirmations={affirmationLog}
+            phq9={phq9}
             onReset={resetToIdle}
           />
         )}
