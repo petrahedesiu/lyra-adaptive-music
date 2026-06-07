@@ -64,7 +64,7 @@ export function EmotionalHarp({ streamRef, audioCtxRef, distress, arousal, activ
         src.connect(analyser);
         analyserRef.current = analyser;
         sourceNodeRef.current = src;
-        freqDataRef.current = new Uint8Array(analyser.frequencyBinCount);
+        freqDataRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       } catch (e) {
         console.warn("[harp] analyser hookup failed", e);
       }
