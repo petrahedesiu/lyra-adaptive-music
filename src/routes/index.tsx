@@ -377,12 +377,15 @@ function Index() {
   const bgStyle = { background: mood.gradient };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-8 bg-neutral-950 transition-[background] duration-[2000ms]">
+    <main
+      className="relative min-h-screen w-full overflow-hidden transition-[background] duration-[2000ms] ease-in-out"
+      style={bgStyle}
+    >
       {/* Hidden audio elements for music crossfade */}
       <audio ref={audioARef} hidden />
       <audio ref={audioBRef} hidden />
 
-      <PhoneFrame bgStyle={bgStyle}>
+      <div className="relative mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-10 md:px-10 md:py-14">
         {phase === "idle" && <IdleView onStart={startSession} />}
         {phase === "live" && (
           <LiveView
@@ -401,7 +404,7 @@ function Index() {
           <ResultView result={fallback} mood={moodFromDistress(fallback.state.distress)} onReset={endSession} />
         )}
         {phase === "error" && <ErrorView onRetry={startSession} onReset={endSession} />}
-      </PhoneFrame>
+      </div>
     </main>
   );
 }
@@ -419,88 +422,37 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-function PhoneFrame({
-  children,
-  bgStyle,
-}: {
-  children: React.ReactNode;
-  bgStyle: React.CSSProperties;
-}) {
-  const [time, setTime] = useState<string>("");
-  useEffect(() => {
-    setTime(formatClock(new Date()));
-    const id = window.setInterval(() => setTime(formatClock(new Date())), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return (
-    <div className="relative w-full max-w-[400px] aspect-[9/19] rounded-[3rem] bg-neutral-900 p-3 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10">
-      <div
-        className="relative h-full w-full overflow-hidden rounded-[2.5rem] transition-[background] duration-[2000ms] ease-in-out"
-        style={bgStyle}
-      >
-        {/* Status bar */}
-        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-7 pt-3 text-[11px] font-semibold text-foreground/80">
-          <span className="tabular-nums">{time || "\u00A0"}</span>
-          <div className="absolute left-1/2 top-2 h-6 w-28 -translate-x-1/2 rounded-full bg-neutral-900" />
-          <div className="flex items-center gap-1">
-            <span>•••</span>
-            <span>📶</span>
-            <span>🔋</span>
-          </div>
-        </div>
-        <div className="relative h-full w-full pt-10 pb-6 px-5 flex flex-col">
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function formatClock(d: Date) {
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
 function IdleView({ onStart }: { onStart: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center text-center">
-      <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
+    <div className="flex flex-1 flex-col items-center justify-center text-center">
+      <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
         Lifeline · Mental Health Support
       </p>
-      <h1 className="mt-2 text-2xl font-light text-foreground">
+      <h1 className="mt-4 text-4xl md:text-6xl font-light text-foreground max-w-2xl">
         A moment, just for you
       </h1>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Breathe with us while we listen
+      <p className="mt-4 text-base md:text-lg text-muted-foreground max-w-xl">
+        Speak freely. Music shifts with how you sound, and gentle affirmations
+        return in your own voice.
       </p>
 
-      <div className="mt-8 flex flex-col items-center gap-3">
-        <div className="relative h-28 w-28">
-          <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
-          <span className="absolute inset-2 rounded-full bg-primary/30 animate-ping [animation-delay:300ms]" />
-          <div className="relative h-full w-full rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground text-2xl">
-            ☎
-          </div>
+      <div className="mt-12 mb-10 relative h-40 w-40">
+        <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
+        <span className="absolute inset-3 rounded-full bg-primary/30 animate-ping [animation-delay:300ms]" />
+        <div className="relative h-full w-full rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground text-4xl shadow-[0_20px_60px_-15px_oklch(0.62_0.11_250)]">
+          ☎
         </div>
-        <p className="text-xs text-muted-foreground">Ready when you are</p>
       </div>
 
-      <div className="mt-auto w-full space-y-4">
-        <div className="rounded-2xl bg-card/60 backdrop-blur-md border border-white/40 p-4 text-left">
-          <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-            How it works
-          </p>
-          <p className="mt-1 text-sm text-foreground/90 leading-snug">
-            Speak freely. Music shifts with how you sound, and gentle
-            affirmations return in your own voice.
-          </p>
-        </div>
-        <button
-          onClick={onStart}
-          className="w-full rounded-full bg-primary py-4 text-primary-foreground text-sm font-medium shadow-[0_10px_40px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.02] transition-transform"
-        >
-          🎙  Begin live session
-        </button>
-      </div>
+      <button
+        onClick={onStart}
+        className="rounded-full bg-primary px-10 py-4 text-primary-foreground text-base font-medium shadow-[0_10px_40px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.03] transition-transform"
+      >
+        🎙  Begin live session
+      </button>
+      <p className="mt-4 text-xs text-muted-foreground">
+        We'll ask for microphone access
+      </p>
     </div>
   );
 }
