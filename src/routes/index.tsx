@@ -640,38 +640,46 @@ function LoadingView() {
   return _LoadingViewImpl();
 }
 
-function TribeHeatmap({ regions }: { regions: TribeRegion[] }) {
-  // Render a compact heatmap grid that pulses with each region's activation.
-  // Activation expected in [0,1]; clamp defensively.
-  const cells = regions.slice(0, 64);
-  const cols = Math.min(16, Math.max(6, Math.ceil(Math.sqrt(cells.length * 2))));
+function EmotionChips({ state, phq9 }: { state: EmotionalState; phq9: Phq9 | null }) {
+  // Derive a small set of emotion words with weights from arousal/valence/distress.
+  // Show the top few so the user sees what's actually being felt — no scores, no grid.
+  const { arousal, valence, distress } = state;
+  const calm = 1 - distress;
+  const candidates: Array<{ label: string; weight: number; tint: string }> = [
+    { label: "calm",      weight: calm * (1 - arousal) * 1.2,            tint: "180" },
+    { label: "peaceful",  weight: calm * valence * 1.1,                  tint: "200" },
+    { label: "hopeful",   weight: valence * (0.5 + arousal * 0.5),       tint: "150" },
+    { label: "tender",    weight: valence * calm * 0.9,                  tint: "330" },
+    { label: "joyful",    weight: valence * arousal * 1.1,               tint: "50"  },
+    { label: "energized", weight: arousal * valence,                     tint: "30"  },
+    { label: "tense",     weight: distress * arousal,                    tint: "10"  },
+    { label: "anxious",   weight: distress * (0.4 + arousal * 0.6),      tint: "20"  },
+    { label: "heavy",     weight: distress * (1 - valence),              tint: "260" },
+    { label: "tired",     weight: (1 - arousal) * (1 - valence) * 0.9,   tint: "240" },
+    { label: "wistful",   weight: (1 - valence) * calm * 0.8,            tint: "280" },
+  ];
+  const top = candidates
+    .filter((c) => c.weight > 0.18)
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 4);
+  if (top.length === 0 && !phq9) return null;
   return (
-    <div className="rounded-2xl border border-white/30 bg-card/40 backdrop-blur px-3 py-2">
-      <p className="text-[9px] uppercase tracking-[0.25em] text-muted-foreground mb-1.5 text-left">
-        TRIBE · live fMRI
+    <div className="mt-3 flex flex-wrap items-center justify-center gap-2 max-w-md">
+      <p className="w-full text-[9px] uppercase tracking-[0.3em] text-muted-foreground/70">
+        What I'm hearing
       </p>
-      <div
-        className="grid gap-[3px]"
-        style={{ gridTemplateColumns: `repeat(${cols}, 10px)` }}
-      >
-        {cells.map((r) => {
-          const a = Math.max(0, Math.min(1, r.activation));
-          // Cool→warm gradient based on activation
-          const hue = Math.round(220 - a * 200);
-          return (
-            <span
-              key={r.id}
-              title={`${r.id}: ${a.toFixed(2)}`}
-              className="h-[10px] w-[10px] rounded-[2px] transition-[background,box-shadow] duration-500"
-              style={{
-                background: `hsl(${hue}, 85%, ${30 + a * 45}%)`,
-                boxShadow: a > 0.6 ? `0 0 6px hsla(${hue},90%,60%,0.7)` : "none",
-                opacity: 0.4 + a * 0.6,
-              }}
-            />
-          );
-        })}
-      </div>
+      {top.map((c) => (
+        <span
+          key={c.label}
+          className="rounded-full border border-white/25 backdrop-blur px-3 py-1 text-xs text-foreground/85 transition-all duration-700"
+          style={{
+            background: `hsla(${c.tint}, 60%, 60%, ${0.12 + c.weight * 0.25})`,
+            opacity: 0.55 + Math.min(1, c.weight) * 0.45,
+          }}
+        >
+          {c.label}
+        </span>
+      ))}
     </div>
   );
 }
