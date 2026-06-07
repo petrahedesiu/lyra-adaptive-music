@@ -273,6 +273,7 @@ function Index() {
     nextEl.src = seg.url;
     nextEl.loop = true;
     nextEl.volume = 0;
+    nextEl.playbackRate = 1;
     nextEl.play().catch((e) => console.warn("[audio] play failed", e));
 
     const fadeMs = seg.crossfadeMs;
@@ -317,6 +318,22 @@ function Index() {
         g.gain.cancelScheduledValues(now);
         g.gain.setValueAtTime(g.gain.value, now);
         g.gain.linearRampToValueAtTime(1, now + 0.6);
+      }
+      // After the affirmation lands, lift the melody into something more upbeat:
+      // brighten the active music track by nudging its tempo/pitch up.
+      const activeEl =
+        activePlayerRef.current === "A" ? audioARef.current : audioBRef.current;
+      if (activeEl) {
+        const target = 1.18;
+        const startRate = activeEl.playbackRate || 1;
+        const t0 = performance.now();
+        const dur = 1200;
+        const ramp = () => {
+          const k = Math.min(1, (performance.now() - t0) / dur);
+          activeEl.playbackRate = startRate + (target - startRate) * k;
+          if (k < 1) requestAnimationFrame(ramp);
+        };
+        requestAnimationFrame(ramp);
       }
     };
 
