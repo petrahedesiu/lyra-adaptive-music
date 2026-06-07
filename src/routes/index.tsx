@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Lifeline — a moment to breathe" },
-      { name: "description", content: "A live, adaptive wellness session that listens and responds in your own voice." },
-      { property: "og:title", content: "Lifeline · Live Session" },
-      { property: "og:description", content: "A gentle wellness companion for your day." },
+      { title: "Lyra — music therapy that listens" },
+      { name: "description", content: "A live, adaptive music-therapy companion that responds in your own voice and shows how your mind unwinds." },
+      { property: "og:title", content: "Lyra · Live Session" },
+      { property: "og:description", content: "Gentle music therapy that adapts to how you sound." },
     ],
   }),
   component: Index,
@@ -26,7 +26,7 @@ type SessionResult = {
   musicUrl: string;
   affirmations: string[];
 };
-type Phase = "idle" | "live" | "fallback-loading" | "fallback-result" | "error";
+type Phase = "idle" | "live" | "brain-reveal" | "fallback-loading" | "fallback-result" | "error";
 type ServerMsg =
   | { type: "ready" }
   | ({ type: "state" } & EmotionalState)
@@ -69,6 +69,8 @@ function Index() {
   const [transitioning, setTransitioning] = useState(false);
   const [connStatus, setConnStatus] = useState<"connecting" | "live" | "reconnecting" | "offline">("connecting");
   const [fallback, setFallback] = useState<SessionResult | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [affirmationLog, setAffirmationLog] = useState<string[]>([]);
 
   // Refs
   const wsRef = useRef<WebSocket | null>(null);
@@ -218,6 +220,13 @@ function Index() {
 
   function handleServerMsg(msg: ServerMsg) {
     console.log("[ws] msg", msg);
+    // Opportunistically capture a session id from any message shape the server sends.
+    const anyMsg = msg as unknown as Record<string, unknown>;
+    const sid =
+      (typeof anyMsg.sessionId === "string" && anyMsg.sessionId) ||
+      (typeof anyMsg.session_id === "string" && anyMsg.session_id) ||
+      (typeof anyMsg.id === "string" && msg.type === "ready" && anyMsg.id);
+    if (sid && typeof sid === "string") setSessionId((cur) => cur ?? sid);
     switch (msg.type) {
       case "ready":
         setConnStatus("live");
@@ -238,6 +247,7 @@ function Index() {
         break;
       case "affirmation":
         playAffirmation(msg);
+        setAffirmationLog((log) => (log.includes(msg.text) ? log : [...log, msg.text]));
         break;
       case "transcript":
         setTranscript(msg.text);
@@ -365,11 +375,23 @@ function Index() {
     aliveRef.current = false;
     teardown();
     aliveRef.current = true;
+    setAffirmation(null);
+    setPhase("brain-reveal");
+    reconnectAttemptsRef.current = 0;
+  }
+
+  function resetToIdle() {
+    aliveRef.current = false;
+    teardown();
+    aliveRef.current = true;
     setPhase("idle");
     setAffirmation(null);
     setTranscript(null);
     setVoiceCloned(false);
     setEmotional({ arousal: 0.4, valence: 0.5, distress: 0.3 });
+    setSessionId(null);
+    setAffirmationLog([]);
+    setFallback(null);
     reconnectAttemptsRef.current = 0;
   }
 
@@ -399,11 +421,18 @@ function Index() {
             onEnd={endSession}
           />
         )}
+        {phase === "brain-reveal" && (
+          <BrainRevealView
+            sessionId={sessionId}
+            affirmations={affirmationLog}
+            onReset={resetToIdle}
+          />
+        )}
         {phase === "fallback-loading" && <LoadingView />}
         {phase === "fallback-result" && fallback && (
-          <ResultView result={fallback} mood={moodFromDistress(fallback.state.distress)} onReset={endSession} />
+          <ResultView result={fallback} mood={moodFromDistress(fallback.state.distress)} onReset={resetToIdle} />
         )}
-        {phase === "error" && <ErrorView onRetry={startSession} onReset={endSession} />}
+        {phase === "error" && <ErrorView onRetry={startSession} onReset={resetToIdle} />}
       </div>
     </main>
   );
@@ -426,21 +455,21 @@ function IdleView({ onStart }: { onStart: () => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center text-center">
       <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
-        Lifeline · Mental Health Support
+        Lyra · Music Therapy
       </p>
       <h1 className="mt-4 text-4xl md:text-6xl font-light text-foreground max-w-2xl">
         A moment, just for you
       </h1>
       <p className="mt-4 text-base md:text-lg text-muted-foreground max-w-xl">
-        Speak freely. Music shifts with how you sound, and gentle affirmations
-        return in your own voice.
+        Speak freely. Music adapts to how you sound, gentle affirmations
+        return in your own voice, and afterward you'll see how your mind unwound.
       </p>
 
       <div className="mt-12 mb-10 relative h-40 w-40">
         <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
         <span className="absolute inset-3 rounded-full bg-primary/30 animate-ping [animation-delay:300ms]" />
         <div className="relative h-full w-full rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground text-4xl shadow-[0_20px_60px_-15px_oklch(0.62_0.11_250)]">
-          ☎
+          ♪
         </div>
       </div>
 
@@ -546,6 +575,140 @@ function LoadingView() {
         ))}
       </div>
       <p className="text-base text-muted-foreground font-light">Holding space for you…</p>
+    </div>
+  );
+}
+
+function BrainRevealView({
+  sessionId,
+  affirmations,
+  onReset,
+}: {
+  sessionId: string | null;
+  affirmations: string[];
+  onReset: () => void;
+}) {
+  const [status, setStatus] = useState<"waiting" | "ready" | "skipped">(
+    sessionId ? "waiting" : "skipped",
+  );
+  const [reloadKey, setReloadKey] = useState(0);
+  const url = sessionId
+    ? `https://fxlysgacizwmecgbhjzs.supabase.co/storage/v1/object/public/tracks/${sessionId}/tribe_lyra_session.html`
+    : null;
+
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    let attempts = 0;
+    const maxAttempts = 30; // ~60s
+    const check = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (res.ok) {
+          if (!cancelled) setStatus("ready");
+          return;
+        }
+      } catch {}
+      if (attempts >= maxAttempts) {
+        if (!cancelled) setStatus("skipped");
+        return;
+      }
+      setTimeout(check, 2000);
+    };
+    check();
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (status === "ready" && url) {
+    return (
+      <div className="flex flex-1 flex-col items-center text-center animate-in fade-in duration-1000 w-full">
+        <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
+          Your brain during this session
+        </p>
+        <h2 className="mt-3 text-2xl md:text-4xl font-light text-foreground">
+          A quiet look inward
+        </h2>
+
+        <div className="mt-6 w-full max-w-4xl rounded-3xl overflow-hidden border border-white/40 bg-card/40 backdrop-blur-md shadow-[0_20px_80px_-30px_oklch(0.62_0.11_250)]">
+          <iframe
+            key={reloadKey}
+            src={url}
+            title="Your neural response"
+            className="w-full h-[520px] md:h-[620px] block"
+            allow="autoplay; fullscreen"
+          />
+        </div>
+
+        <p className="mt-4 max-w-xl text-sm text-muted-foreground leading-relaxed">
+          This shows how different regions of your brain responded as you spoke
+          and listened. Drag to rotate; press play to hear the session again.
+        </p>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="rounded-full border border-border bg-card/60 px-6 py-3 text-sm font-medium text-foreground hover:bg-card transition"
+          >
+            ↻  Replay
+          </button>
+          <button
+            onClick={onReset}
+            className="rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground shadow-[0_10px_30px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.03] transition-transform"
+          >
+            New check-in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "waiting") {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center text-center gap-6 animate-in fade-in duration-1000">
+        <div className="relative h-32 w-32">
+          <span className="absolute inset-0 rounded-full bg-primary/15 animate-ping" />
+          <span className="absolute inset-4 rounded-full bg-primary/25 animate-ping [animation-delay:400ms]" />
+          <div className="relative h-full w-full rounded-full bg-gradient-to-br from-primary/70 to-accent/70" />
+        </div>
+        <p className="text-lg font-light text-foreground">
+          Looking at how your mind responded…
+        </p>
+        <p className="text-xs text-muted-foreground max-w-sm">
+          Preparing your brain map. This usually takes a few moments.
+        </p>
+      </div>
+    );
+  }
+
+  // Skipped → soft affirmations summary, never block the user.
+  return (
+    <div className="flex flex-1 flex-col items-center text-center animate-in fade-in duration-1000 max-w-xl mx-auto">
+      <p className="text-xs uppercase tracking-[0.35em] text-foreground/60">
+        A small exhale
+      </p>
+      <h2 className="mt-3 text-2xl md:text-3xl font-light text-foreground">
+        Carry these with you
+      </h2>
+      <div className="mt-8 space-y-4">
+        {(affirmations.length ? affirmations : [
+          "You showed up for yourself today.",
+          "Your breath is always here, waiting.",
+        ]).map((line, i) => (
+          <p key={i} className="text-lg md:text-xl font-light leading-snug text-foreground">
+            {line}
+          </p>
+        ))}
+      </div>
+      <button
+        onClick={onReset}
+        className="mt-10 rounded-full bg-primary px-8 py-3 text-sm font-medium text-primary-foreground shadow-[0_10px_30px_-10px_oklch(0.62_0.11_250)]"
+      >
+        New check-in
+      </button>
     </div>
   );
 }
