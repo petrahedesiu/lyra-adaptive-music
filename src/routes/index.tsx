@@ -397,16 +397,9 @@ function Index() {
       }
     };
 
-    if (msg.audioUrl && voiceCloned) {
-      const a = new Audio(msg.audioUrl);
-      affirmationAudioRef.current = a;
-      a.onended = restore;
-      a.onerror = restore;
-      a.play().catch(() => restore());
-    } else if (msg.audioUrl) {
-      // We have audio but the backend hasn't confirmed the cloned voice yet.
-      // Play it anyway — it may already be her voice arriving slightly before
-      // the voice:"cloned" status frame.
+    if (msg.audioUrl) {
+      // Play the backend-provided clip — that's her cloned voice. Never fall
+      // back to a synthetic browser voice; that would break the promise.
       const a = new Audio(msg.audioUrl);
       affirmationAudioRef.current = a;
       a.onended = restore;
