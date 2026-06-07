@@ -106,23 +106,11 @@ function Index() {
   }, []);
 
   // Demo fallback: if the backend hasn't sent phq9 / tribe within a couple of
-  // seconds of the live session starting, synthesize plausible values from the
-  // emotional state so the UI is visible. Real backend frames override these.
+  // seconds of the live session starting, synthesize a plausible PHQ-9 from
+  // the emotional state so the UI is visible. Real backend frames override it.
   useEffect(() => {
     if (phase !== "live") return;
-    const REGION_IDS = [
-      "PFC-L", "PFC-R", "ACC", "Insula-L", "Insula-R", "Amyg-L", "Amyg-R",
-      "Hipp-L", "Hipp-R", "NAcc", "VTA", "Thal", "Caud-L", "Caud-R",
-      "Put-L", "Put-R", "AUD-L", "AUD-R", "STG-L", "STG-R", "SMA",
-      "M1-L", "M1-R", "S1-L", "S1-R", "PCC", "Prec", "TPJ-L", "TPJ-R",
-      "OFC-L", "OFC-R", "Cereb",
-    ];
-    let tribeStarted = false;
     let phqSet = false;
-    const tribeTimer = setTimeout(() => {
-      if (tribe.length > 0) return; // backend won
-      tribeStarted = true;
-    }, 1500);
     const phqTimer = setTimeout(() => {
       if (phq9) return;
       phqSet = true;
@@ -138,21 +126,6 @@ function Index() {
       setPhq9({ score: est, severity: `${band} · estimate` });
     }, 2500);
     const tick = setInterval(() => {
-      // Only simulate while the backend hasn't pushed real data.
-      if (tribe.length > 0 && !tribeStarted) return;
-      const s = state;
-      const base = 0.25 + s.arousal * 0.35;
-      const warmth = s.distress;
-      const next: TribeRegion[] = REGION_IDS.map((id, i) => {
-        const wob = Math.sin(performance.now() / 700 + i) * 0.18;
-        const personality = ((i * 37) % 11) / 30;
-        const a = Math.max(
-          0,
-          Math.min(1, base + wob + personality * (0.4 + warmth)),
-        );
-        return { id, activation: a };
-      });
-      setTribe((cur) => (cur.length > 0 && !tribeStarted ? cur : next));
       if (phqSet) {
         const s2 = state;
         const est = Math.round(
@@ -162,7 +135,6 @@ function Index() {
       }
     }, 600);
     return () => {
-      clearTimeout(tribeTimer);
       clearTimeout(phqTimer);
       clearInterval(tick);
     };
