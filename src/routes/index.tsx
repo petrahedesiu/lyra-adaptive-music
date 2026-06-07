@@ -614,6 +614,46 @@ function LiveView({
 }
 
 function LoadingView() {
+  return _LoadingViewImpl();
+}
+
+function TribeHeatmap({ regions }: { regions: TribeRegion[] }) {
+  // Render a compact heatmap grid that pulses with each region's activation.
+  // Activation expected in [0,1]; clamp defensively.
+  const cells = regions.slice(0, 64);
+  const cols = Math.min(16, Math.max(6, Math.ceil(Math.sqrt(cells.length * 2))));
+  return (
+    <div className="rounded-2xl border border-white/30 bg-card/40 backdrop-blur px-3 py-2">
+      <p className="text-[9px] uppercase tracking-[0.25em] text-muted-foreground mb-1.5 text-left">
+        TRIBE · live fMRI
+      </p>
+      <div
+        className="grid gap-[3px]"
+        style={{ gridTemplateColumns: `repeat(${cols}, 10px)` }}
+      >
+        {cells.map((r) => {
+          const a = Math.max(0, Math.min(1, r.activation));
+          // Cool→warm gradient based on activation
+          const hue = Math.round(220 - a * 200);
+          return (
+            <span
+              key={r.id}
+              title={`${r.id}: ${a.toFixed(2)}`}
+              className="h-[10px] w-[10px] rounded-[2px] transition-[background,box-shadow] duration-500"
+              style={{
+                background: `hsl(${hue}, 85%, ${30 + a * 45}%)`,
+                boxShadow: a > 0.6 ? `0 0 6px hsla(${hue},90%,60%,0.7)` : "none",
+                opacity: 0.4 + a * 0.6,
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function _LoadingViewImpl() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center text-center gap-6">
       <div className="flex gap-2">
