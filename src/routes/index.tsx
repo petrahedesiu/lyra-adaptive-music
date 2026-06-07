@@ -138,10 +138,9 @@ function Index() {
 
   return (
     <main
-      className="flex min-h-screen items-center justify-center px-6 py-16 transition-[background] duration-[2000ms] ease-in-out"
-      style={bgStyle}
+      className="flex min-h-screen items-center justify-center px-4 py-8 bg-neutral-950 transition-[background] duration-[2000ms]"
     >
-      <div className="w-full max-w-2xl">
+      <PhoneFrame bgStyle={bgStyle}>
         {phase === "idle" && <IdleView onStart={startRecording} />}
         {phase === "recording" && (
           <RecordingView elapsed={elapsed} onStop={stopRecording} />
@@ -151,41 +150,93 @@ function Index() {
           <ResultView result={result} mood={mood} onReset={reset} />
         )}
         {phase === "error" && <ErrorView onRetry={retry} onReset={reset} />}
-      </div>
+      </PhoneFrame>
     </main>
   );
 }
 
-function Card({ children }: { children: React.ReactNode }) {
+function PhoneFrame({
+  children,
+  bgStyle,
+}: {
+  children: React.ReactNode;
+  bgStyle: React.CSSProperties;
+}) {
+  const [time, setTime] = useState(() => formatClock(new Date()));
+  useEffect(() => {
+    const id = window.setInterval(() => setTime(formatClock(new Date())), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
   return (
-    <div className="rounded-3xl bg-card/70 backdrop-blur-xl p-10 md:p-14 shadow-[0_10px_60px_-20px_rgba(80,80,140,0.25)] border border-white/40 transition-all duration-700">
-      {children}
+    <div className="relative w-full max-w-[400px] aspect-[9/19] rounded-[3rem] bg-neutral-900 p-3 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10">
+      <div
+        className="relative h-full w-full overflow-hidden rounded-[2.5rem] transition-[background] duration-[2000ms] ease-in-out"
+        style={bgStyle}
+      >
+        {/* Status bar */}
+        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-7 pt-3 text-[11px] font-semibold text-foreground/80">
+          <span className="tabular-nums">{time}</span>
+          <div className="absolute left-1/2 top-2 h-6 w-28 -translate-x-1/2 rounded-full bg-neutral-900" />
+          <div className="flex items-center gap-1">
+            <span>•••</span>
+            <span>📶</span>
+            <span>🔋</span>
+          </div>
+        </div>
+        <div className="relative h-full w-full pt-10 pb-6 px-5 flex flex-col">
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
 
+function formatClock(d: Date) {
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function IdleView({ onStart }: { onStart: () => void }) {
   return (
-    <Card>
-      <div className="flex flex-col items-center text-center gap-8">
-        <h1 className="text-3xl md:text-4xl font-light tracking-tight text-foreground">
-          How are you, really?
-        </h1>
-        <p className="text-muted-foreground max-w-md leading-relaxed">
-          Take a breath. Speak freely for a moment — about your day, how your body feels,
-          anything at all. We'll listen and send something gentle back.
-        </p>
+    <div className="flex h-full flex-col items-center text-center">
+      <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
+        Lifeline · Mental Health Support
+      </p>
+      <h1 className="mt-2 text-2xl font-light text-foreground">
+        You're in the waiting room
+      </h1>
+      <p className="mt-1 text-xs text-muted-foreground">
+        A counselor will be with you shortly
+      </p>
+
+      <div className="mt-8 flex flex-col items-center gap-3">
+        <div className="relative h-28 w-28">
+          <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
+          <span className="absolute inset-2 rounded-full bg-primary/30 animate-ping [animation-delay:300ms]" />
+          <div className="relative h-full w-full rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground text-2xl">
+            ☎
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">Connecting…</p>
+      </div>
+
+      <div className="mt-auto w-full space-y-4">
+        <div className="rounded-2xl bg-card/60 backdrop-blur-md border border-white/40 p-4 text-left">
+          <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+            While you wait
+          </p>
+          <p className="mt-1 text-sm text-foreground/90 leading-snug">
+            Share how you're feeling. We'll listen and send something calming
+            back to keep you company on the line.
+          </p>
+        </div>
         <button
           onClick={onStart}
-          className="group relative h-32 w-32 rounded-full bg-primary text-primary-foreground shadow-[0_0_60px_-10px_oklch(0.62_0.11_250)] hover:shadow-[0_0_80px_-5px_oklch(0.62_0.11_250)] transition-all duration-700 hover:scale-105"
-          aria-label="Start recording"
+          className="w-full rounded-full bg-primary py-4 text-primary-foreground text-sm font-medium shadow-[0_10px_40px_-10px_oklch(0.62_0.11_250)] hover:scale-[1.02] transition-transform"
         >
-          <span className="absolute inset-0 rounded-full bg-primary/30 animate-ping" />
-          <span className="relative text-sm font-medium tracking-wide">Begin</span>
+          🎙  Tap to speak
         </button>
-        <p className="text-xs text-muted-foreground/80">Tap to start recording</p>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -193,47 +244,55 @@ function RecordingView({ elapsed, onStop }: { elapsed: number; onStop: () => voi
   const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const ss = String(elapsed % 60).padStart(2, "0");
   return (
-    <Card>
-      <div className="flex flex-col items-center text-center gap-8">
-        <div className="relative">
-          <span className="absolute inset-0 rounded-full bg-destructive/20 animate-ping" />
-          <div className="relative h-24 w-24 rounded-full bg-destructive/80 flex items-center justify-center">
-            <span className="h-6 w-6 rounded-sm bg-white/90" />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <p className="text-lg text-foreground">I'm listening</p>
-          <p className="text-3xl font-light tabular-nums text-muted-foreground">
-            {mm}:{ss}
-          </p>
-        </div>
-        <button
-          onClick={onStop}
-          className="px-8 py-3 rounded-full bg-foreground/90 text-background text-sm font-medium hover:bg-foreground transition-all"
-        >
-          I'm done
-        </button>
+    <div className="flex h-full flex-col items-center text-center">
+      <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
+        Recording
+      </p>
+      <h2 className="mt-2 text-xl font-light text-foreground">I'm listening</h2>
+      <p className="mt-1 text-3xl font-light tabular-nums text-muted-foreground">
+        {mm}:{ss}
+      </p>
+
+      <div className="mt-10 flex h-32 items-end justify-center gap-1.5">
+        {Array.from({ length: 24 }).map((_, i) => (
+          <span
+            key={i}
+            className="w-1.5 rounded-full bg-destructive/70 animate-pulse"
+            style={{
+              height: `${20 + Math.abs(Math.sin(i * 0.7)) * 80}px`,
+              animationDelay: `${i * 60}ms`,
+              animationDuration: "1s",
+            }}
+          />
+        ))}
       </div>
-    </Card>
+
+      <button
+        onClick={onStop}
+        className="mt-auto h-16 w-16 rounded-full bg-destructive flex items-center justify-center shadow-[0_10px_30px_-5px_rgba(220,40,40,0.5)] hover:scale-105 transition-transform"
+        aria-label="End recording"
+      >
+        <span className="h-5 w-5 rounded-sm bg-white" />
+      </button>
+      <p className="mt-2 text-xs text-muted-foreground">Tap to end</p>
+    </div>
   );
 }
 
 function LoadingView() {
   return (
-    <Card>
-      <div className="flex flex-col items-center text-center gap-6 py-8">
-        <div className="flex gap-2">
-          {[0, 1, 2].map((i) => (
-            <span
-              key={i}
-              className="h-3 w-3 rounded-full bg-primary/60 animate-pulse"
-              style={{ animationDelay: `${i * 200}ms`, animationDuration: "1.4s" }}
-            />
-          ))}
-        </div>
-        <p className="text-lg text-muted-foreground font-light">Listening to you…</p>
+    <div className="flex h-full flex-col items-center justify-center text-center gap-6">
+      <div className="flex gap-2">
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className="h-3 w-3 rounded-full bg-primary/70 animate-pulse"
+            style={{ animationDelay: `${i * 200}ms`, animationDuration: "1.4s" }}
+          />
+        ))}
       </div>
-    </Card>
+      <p className="text-base text-muted-foreground font-light">Holding space for you…</p>
+    </div>
   );
 }
 
@@ -260,87 +319,76 @@ function ResultView({
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-1000">
-      <Card>
-        <div className="flex flex-col items-center text-center gap-10">
-          <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-            You sound {mood.word}
-          </p>
-          <div className="space-y-6 max-w-xl">
-            {result.affirmations.map((line, i) => (
-              <p
-                key={i}
-                className="text-2xl md:text-3xl font-light leading-relaxed text-foreground"
-              >
-                {line}
-              </p>
-            ))}
-          </div>
+    <div className="flex h-full flex-col text-center animate-in fade-in duration-1000 overflow-y-auto">
+      <p className="text-[11px] uppercase tracking-[0.3em] text-foreground/60">
+        You sound {mood.word}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">Still in queue · stay on the line</p>
 
-          <div className="w-full max-w-md flex flex-col items-center gap-4 pt-4">
-            <button
-              onClick={togglePlay}
-              className="px-8 py-4 rounded-full bg-primary text-primary-foreground text-sm font-medium tracking-wide hover:scale-105 transition-all duration-500 shadow-[0_10px_40px_-10px_oklch(0.62_0.11_250)]"
-            >
-              {playing ? "Pause your track" : "Play your track"}
-            </button>
-            <audio
-              ref={audioRef}
-              src={result.musicUrl}
-              controls
-              className="w-full opacity-70"
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
-            />
-          </div>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="space-y-3">
-          <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-            What I heard
+      <div className="mt-6 space-y-3">
+        {result.affirmations.map((line, i) => (
+          <p key={i} className="text-lg font-light leading-snug text-foreground">
+            {line}
           </p>
-          <p className="text-base leading-relaxed text-foreground/80 italic">
-            "{result.transcript}"
-          </p>
-        </div>
-      </Card>
-
-      <div className="flex justify-center">
-        <button
-          onClick={onReset}
-          className="px-8 py-3 rounded-full bg-foreground/90 text-background text-sm font-medium hover:bg-foreground transition-all"
-        >
-          New check-in
-        </button>
+        ))}
       </div>
+
+      <div className="mt-6 rounded-2xl bg-card/60 backdrop-blur-md border border-white/40 p-4">
+        <button
+          onClick={togglePlay}
+          className="w-full rounded-full bg-primary py-3 text-primary-foreground text-sm font-medium shadow-[0_8px_30px_-10px_oklch(0.62_0.11_250)]"
+        >
+          {playing ? "❚❚  Pause calming track" : "▶  Play calming track"}
+        </button>
+        <audio
+          ref={audioRef}
+          src={result.musicUrl}
+          controls
+          className="mt-3 w-full opacity-70"
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+        />
+      </div>
+
+      <div className="mt-4 rounded-2xl bg-card/40 backdrop-blur-md border border-white/30 p-3 text-left">
+        <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+          What I heard
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-foreground/80 italic">
+          "{result.transcript}"
+        </p>
+      </div>
+
+      <button
+        onClick={onReset}
+        className="mt-auto pt-4 text-xs text-muted-foreground underline-offset-4 hover:underline"
+      >
+        Share again
+      </button>
     </div>
   );
 }
 
 function ErrorView({ onRetry, onReset }: { onRetry: () => void; onReset: () => void }) {
   return (
-    <Card>
-      <div className="flex flex-col items-center text-center gap-6">
-        <p className="text-xl font-light text-foreground">
-          Something went wrong, let's try that again.
-        </p>
-        <div className="flex gap-3">
-          <button
-            onClick={onRetry}
-            className="px-6 py-3 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:scale-105 transition-all"
-          >
-            Try again
-          </button>
-          <button
-            onClick={onReset}
-            className="px-6 py-3 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all"
-          >
-            Start over
-          </button>
-        </div>
+    <div className="flex h-full flex-col items-center justify-center text-center gap-6 px-2">
+      <p className="text-base font-light text-foreground">
+        The line dropped. Let's reconnect.
+      </p>
+      <div className="flex flex-col gap-2 w-full">
+        <button
+          onClick={onRetry}
+          className="w-full rounded-full bg-primary py-3 text-primary-foreground text-sm font-medium"
+        >
+          Try again
+        </button>
+        <button
+          onClick={onReset}
+          className="w-full rounded-full border border-border py-3 text-foreground text-sm font-medium"
+        >
+          Start over
+        </button>
       </div>
-    </Card>
+    </div>
   );
 }
