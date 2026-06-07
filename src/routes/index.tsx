@@ -552,6 +552,21 @@ function LiveView({
       </div>
       <p className="mt-1 text-xs text-muted-foreground capitalize">{mood.word}</p>
 
+      {(tribe.length > 0 || phq9) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+          {phq9 && (
+            <div className="rounded-full border border-white/30 bg-card/40 backdrop-blur px-3 py-1 text-[11px] text-foreground/80">
+              <span className="uppercase tracking-[0.2em] text-muted-foreground mr-2">PHQ-9</span>
+              {phq9.score}
+              <span className="ml-2 text-muted-foreground">· {phq9.severity}</span>
+            </div>
+          )}
+          {tribe.length > 0 && (
+            <TribeHeatmap regions={tribe} />
+          )}
+        </div>
+      )}
+
       <div className="flex-1 flex items-center justify-center w-full relative">
         <div
           className="rounded-full transition-all ease-in-out"
