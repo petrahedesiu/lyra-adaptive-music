@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { EmotionalHarp } from "@/components/EmotionalHarp";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -419,6 +420,8 @@ function Index() {
             transitioning={transitioning}
             connStatus={connStatus}
             onEnd={endSession}
+            streamRef={streamRef}
+            audioCtxRef={audioCtxRef}
           />
         )}
         {phase === "brain-reveal" && (
@@ -488,6 +491,7 @@ function IdleView({ onStart }: { onStart: () => void }) {
 
 function LiveView({
   state, mood, affirmation, transcript, voiceCloned, transitioning, connStatus, onEnd,
+  streamRef, audioCtxRef,
 }: {
   state: EmotionalState;
   mood: { word: string; gradient: string };
@@ -497,15 +501,9 @@ function LiveView({
   transitioning: boolean;
   connStatus: "connecting" | "live" | "reconnecting" | "offline";
   onEnd: () => void;
+  streamRef: React.MutableRefObject<MediaStream | null>;
+  audioCtxRef: React.MutableRefObject<AudioContext | null>;
 }) {
-  // Breathing-ball scale & color from state.
-  // Calmer (low distress) => larger, slower, cooler. Higher distress => tighter, warmer.
-  const calm = 1 - state.distress;
-  const size = 260 + calm * 160; // 260..420
-  const breathDuration = 3 + calm * 4; // 3..7s
-  // Hue: 200 (cool) -> 20 (warm) as distress rises
-  const hue = Math.round(200 - state.distress * 180);
-  const intensity = transitioning ? 0.9 : 0.7;
   return (
     <div className="flex flex-1 flex-col items-center text-center">
       <div className="flex items-center gap-2">
@@ -516,19 +514,17 @@ function LiveView({
       </div>
       <p className="mt-1 text-xs text-muted-foreground capitalize">{mood.word}</p>
 
-      <div className="flex-1 flex items-center justify-center w-full relative">
-        <div
-          className="rounded-full transition-all ease-in-out"
-          style={{
-            width: `${size}px`,
-            height: `${size}px`,
-            background: `radial-gradient(circle at 35% 30%, hsla(${hue}, 80%, 80%, ${intensity}), hsla(${hue + 20}, 70%, 55%, ${intensity * 0.7}) 70%)`,
-            boxShadow: `0 0 ${transitioning ? 120 : 80}px hsla(${hue}, 80%, 60%, 0.5)`,
-            animation: `breathe ${breathDuration}s ease-in-out infinite`,
-            transition: "width 1.5s ease, height 1.5s ease, background 1.5s ease, box-shadow 1.5s ease",
-          }}
+      <div className="mt-4 w-full max-w-3xl h-[460px] md:h-[560px] relative">
+        <EmotionalHarp
+          streamRef={streamRef}
+          audioCtxRef={audioCtxRef}
+          distress={state.distress}
+          arousal={state.arousal}
+          active={true}
         />
-        <style>{`@keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }`}</style>
+        {transitioning && (
+          <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/20 animate-pulse" />
+        )}
       </div>
 
       {affirmation && (
