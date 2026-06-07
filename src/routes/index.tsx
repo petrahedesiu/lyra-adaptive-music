@@ -273,6 +273,7 @@ function Index() {
     nextEl.src = seg.url;
     nextEl.loop = true;
     nextEl.volume = 0;
+    nextEl.playbackRate = 1;
     nextEl.play().catch((e) => console.warn("[audio] play failed", e));
 
     const fadeMs = seg.crossfadeMs;
