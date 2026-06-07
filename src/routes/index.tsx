@@ -19,6 +19,8 @@ const ENDPOINT = "https://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session"
 const WS_URL = `wss://fxlysgacizwmecgbhjzs.supabase.co/functions/v1/session-live?apikey=${SUPABASE_ANON_KEY}`;
 
 type EmotionalState = { arousal: number; valence: number; distress: number };
+type Phq9 = { score: number; severity: string };
+type TribeRegion = { id: string; activation: number };
 type SessionResult = {
   transcript: string;
   state: EmotionalState;
@@ -48,6 +50,8 @@ type ServerMsg =
       voice: "user" | "default";
     }
   | { type: "transcript"; text: string }
+  | { type: "phq9"; score: number; severity: string }
+  | { type: "tribe"; t?: number; regions: TribeRegion[] }
   | { type: "error"; message: string };
 
 function moodFromDistress(d: number): { word: string; gradient: string } {
@@ -71,6 +75,8 @@ function Index() {
   const [fallback, setFallback] = useState<SessionResult | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [affirmationLog, setAffirmationLog] = useState<string[]>([]);
+  const [phq9, setPhq9] = useState<Phq9 | null>(null);
+  const [tribe, setTribe] = useState<TribeRegion[]>([]);
 
   // Refs
   const wsRef = useRef<WebSocket | null>(null);
@@ -251,6 +257,12 @@ function Index() {
         break;
       case "transcript":
         setTranscript(msg.text);
+        break;
+      case "phq9":
+        setPhq9({ score: msg.score, severity: msg.severity });
+        break;
+      case "tribe":
+        if (Array.isArray(msg.regions)) setTribe(msg.regions);
         break;
       case "error":
         console.warn("[ws] server error", msg.message);
