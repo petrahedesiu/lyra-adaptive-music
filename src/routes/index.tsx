@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { EmotionalHarp } from "@/components/EmotionalHarp";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -419,6 +420,8 @@ function Index() {
             transitioning={transitioning}
             connStatus={connStatus}
             onEnd={endSession}
+            streamRef={streamRef}
+            audioCtxRef={audioCtxRef}
           />
         )}
         {phase === "brain-reveal" && (
